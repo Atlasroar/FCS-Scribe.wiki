@@ -1,9 +1,11 @@
 # Feature list and behavior
 
-This page describes the features in **v0.1.0-beta.1**, what each is intended
-to do, and how to use it. The beta remains experimental; the full interactive
-FCS Extended acceptance gate is still open. Planned features are listed
-separately at the end and are **not included** in the beta.
+This page describes the current source, what each feature is intended to do,
+and how to use it. **Resumable tracking, scheduled checkpoint review and Plugin
+settings are included in v0.1.0-beta.2.** The earlier v0.1.0-beta.1
+still uses session-only baselines and non-advancing manual reviews.
+Interactive FCS Extended acceptance remains open. Planned features at the end
+are not implemented.
 
 For installation and prerequisites, see [Installation and workflow](Installation-and-Workflow).
 For evidence and unsupported cases, see [Validation and limitations](Validation-and-Limitations).
@@ -14,8 +16,10 @@ For evidence and unsupported cases, see [Validation and limitations](Validation-
 | --- | --- | --- |
 | Embedded documentation window | FCS-Scribe toolbar button | An MDI child inside FCS, with change, draft and Workshop tabs |
 | Contextual button help | Hover over a button or focus it with Tab | An explanation at the bottom, separate from operation status |
-| Explicit baseline | Start tracking | A session-only copy of the current captured model |
-| Change catalogue | Review changes | Exact before/after record evidence and extraction warnings |
+| Resumable baseline | Start tracking | A new or validated saved checkpoint and evidence history |
+| Change catalogue | Review changes | Exact before/after evidence and a successfully saved checkpoint |
+| Session consolidation | Compile journal | Append durable session entries to the main journal without duplicates or deleting originals |
+| Review and export settings | Plugin settings | Manual or 30/60/300/600-second reviews and default JSON directory |
 | Manual AI handoff | Export AI packet | Schema-2 JSON with evidence, context, instructions and a response template |
 | Editable draft | Import draft or Paste draft | JSON you can review and edit before applying |
 | Approved record notes | Apply approved notes | Appended FCS Notes/TODO entries; FCS is marked dirty, not saved |
@@ -30,7 +34,7 @@ MDI child inside FCS, rather than a separate owned desktop window. Selecting
 the toolbar action again brings the existing Scribe window forward.
 
 The window contains **Changes and warnings**, **Editable draft JSON**, and
-**Workshop info** tabs. Hover over any of its eight action buttons, or focus
+**Workshop info** tabs. Hover over any of its ten action buttons, or focus
 one with Tab, to read what it does in the bottom help area. The last
 operation's status remains visible separately.
 
@@ -41,28 +45,60 @@ page for the exact compatibility hash.
 
 ## 2. Start tracking: establish an explicit baseline
 
-Finish any active field edit, then select **Start tracking** and confirm.
-Scribe captures an immutable copy of the supported in-memory model, including
-unsaved edits already committed to that model.
+Finish any active field edit, then select **Start tracking**. Choose a new
+tracking JSON or resume an existing one. A new file captures an immutable
+copy of the supported in-memory model, including unsaved edits already
+committed to that model.
 
 This establishes the point from which subsequent edits will be compared:
 it does **not** mean "compare my mod against vanilla." Earlier edits are
 already part of the baseline and will not be reported as new changes.
 
-Starting again replaces the existing baseline and exported-batch association,
-clears the draft, and begins a new tracking period. Copy unfinished draft
-text elsewhere before confirming. Nothing is saved to the mod.
+Resume validates the saved snapshot, history and mod identity in the background,
+restores its checkpoint identity, then compares it with the current editor.
+Pending changes are retained until review saves them; validation does not
+silently advance over them. Broken or incompatible history is rejected, not
+truncated to an assumed valid entry.
 
-Saving, reviewing, exporting and applying notes do not advance the baseline.
-Closing the Scribe window or editor loses its session-only tracking state.
-Changing the active mod, actual load order or locked-mod context requires
-a new baseline.
+An old schema-1/2 AI export is not a full baseline. Explicit conversion approval
+preserves its exact bytes at `<file>.json.legacy.bak` and its evidence as history,
+then replaces that JSON with a fresh **current-editor-state** checkpoint.
+It cannot reconstruct earlier state.
+
+Starting/resuming replaces the in-window export association and clears the
+draft. Copy unfinished draft text elsewhere first. Saved baselines/history
+survive closing; drafts/export associations do not. Changing active mod,
+actual load order or locked-mod context requires a new baseline.
+Nothing is saved to the `.mod`.
+
+Every successful start/resume opens a new UTC timestamp + unique-ID `.jsonl`
+session under `<project>.json.scribe\sessions`. The selected JSON is the full
+initial baseline, not a file rewritten on each tick. The adjacent storage
+folder contains a small `project.json` identity/head marker and the compiled
+`journal.jsonl`. Keep the baseline and storage together.
+
+**Tracking files contain the full captured loaded model, including dependency
+records, and may be large/private. Never use them or their backups as an
+AI handoff or include them in Workshop distribution.** Export a compact AI
+packet instead.
 
 ## 3. Review changes: inspect the evidence
 
 After starting tracking, edit normally in FCS and select **Review changes**.
 Read the **Changes and warnings** tab before asking an assistant to describe
 the edits.
+
+Review appends changed records/context to the current session log and flushes
+them to disk. It advances the baseline **only after a successful recording**.
+Unchanged reviews do not append duplicate checkpoints.
+Detected outside edits and save failures preserve the previous baseline and
+pause automation. Ordinary FCS saving and note application do not advance it.
+An incomplete final log line requires explicit recovery approval: the original
+is backed up under `.json.scribe\recovery` before removing that tail. Complete
+but invalid entries are never skipped. Resume also warns about differences
+from the editor: this is not a mod backup or automatic lost-edit restoration.
+Interval sampling misses edits reverted between recordings; it is not an
+every-event log.
 
 The supported catalogue includes record additions/deletions and renames,
 typed scalar fields, layered reference additions/removals/quantities, and
@@ -84,7 +120,10 @@ stop extraction instead of silently inventing evidence.
 ## 4. Export AI packet: hand evidence to an external assistant
 
 With tracking active and at least one captured record change, select
-**Export AI packet** and choose a `.json` file.
+**Export AI packet** and choose a `.json` file. After review advances the
+baseline, the most recent saved batch with record evidence can still be
+exported if its source fingerprint matches the current model. This does not
+combine every historical checkpoint into one packet.
 
 The schema-2 packet contains exact change evidence, baseline/batch identity,
 timestamps, a source fingerprint, dependency/load-order and Workshop context,
@@ -212,11 +251,45 @@ and mod-file targets produce errors rather than success-shaped placeholders.
 The inspected FCS limit is 1 MB (1,048,576 bytes); Scribe accepts that boundary
 and rejects larger previews.
 
-## Planned features: not shipped
+## 9. Plugin settings: review scheduling and export defaults
+
+Select **Plugin settings** to choose **Manual** (default), **30 seconds**,
+**1 minute**, **5 minutes** or **10 minutes**. Automatic reviews durably append
+session deltas like manual reviews; they do not save the mod, apply AI notes or
+send network requests.
+
+Ticks run only while Scribe is visible, not minimized, initialized and not busy
+or blocked by visible modal forms. Operations do not overlap. Errors pause
+scheduling; a write failure needs reopen/validation. Closing stops new ticks,
+though an already-running write may finish. Validation, comparison and disk work run in the background;
+live FCS capture remains on its UI thread and can briefly pause large sessions.
+
+JSON save dialogs default to the active `.mod` file's own directory. Choose
+another existing default directory in settings or another location in an
+individual dialog. Changing defaults does not move the active tracking file.
+Manual exports cannot overwrite that file. Settings persist at
+`%LOCALAPPDATA%\FCS-Scribe\settings.json`.
+
+## 10. Compile journal: consolidate without deleting sessions
+
+Automatic mode compiles every 30 minutes on a separate deadline; manual mode
+uses **Compile journal**. Each interval entry is already durable before this
+step. Compilation appends missing entry IDs to the main journal, never rewrites
+the full baseline, and can be retried without duplicating complete entries.
+An interrupted final compilation line uses the same explicit recovery flow.
+
+Session originals are retained. The status shows how many recordings await
+compilation. Close Scribe before archiving files yourself; only fully compiled
+sessions are redundant. Keep the baseline, `project.json`, main journal and
+all uncompiled sessions. New projects detect a missing storage folder/head;
+older compatible baseline JSONs cannot signal missing sidecars themselves.
+There is no automatic pruning or history-management UI yet.
+
+## Planned features: not implemented
 
 | Planned feature | Intended direction |
 | --- | --- |
-| Persistent baselines and session history | Resume tracking and inspect documentation batches across restarts |
+| History browser and draft persistence | Inspect/select multiple saved batches and restore unfinished draft/export associations |
 | Markdown changelogs | Reuse verified change evidence for human-readable exports |
 | Optional OpenConstructionSet helper | Read saved data out of process, without replacing unsaved-model access or writing open mods |
 | Dependency-resolved wiki-ready exports | Produce linked documentation only after dependency/provenance validation |
